@@ -225,7 +225,7 @@ content:
 
 *One sign-in for a whole file.* Every section that calls the same API carries its own `oauth2` block (sections are isolated), and all of them must use the same `variablePrefix` so they share one token. A block with no stored token starts its own sign-in when its request is sent, so running several sections before signing in opens several sign-in pages, and many servers only accept the latest one. Say at the top of the file: press **Get Token** on the first section and finish signing in before using Run All.
 
-**The `oauth2` block only runs in the Voiden app.** `voiden-runner` and the `voiden-mcp` tools apply `bearer`, `basic` and `apiKey` blocks headlessly, but skip `oauth2` (and `oauth1`, `digest`, `ntlm`, `awsSignature`): a request carrying one is sent with no credentials there. So:
+**The `oauth2` block only runs in the Voiden app.** `voiden-runner` and the `voiden-mcp` tools apply `bearer`, `basic`, `apiKey`, `awsSignature` and `hawk` blocks headlessly, but skip `oauth2` (and `oauth1`, `digest`, `ntlm`, `atlassianAsap`, `netrc`): a request carrying one is sent with no credentials there and a warning is printed. So:
 
 - Do not expect to verify an `oauth2` request with `run_request`; a `401` from a headless run does not mean the block is wrong. Tell the user to press **Get Token** in the app.
 - For files meant to run unattended (CI, `voiden-runner`, an agent verifying its own output), get the token with an ordinary request instead, which is only possible for grants with no browser step:

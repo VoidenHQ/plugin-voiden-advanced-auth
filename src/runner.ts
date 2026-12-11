@@ -14,11 +14,9 @@ import type { RunnerFactory, RunnerContext, Block } from '@voiden/sdk/runner'
  * @voiden/executors secureRequest.ts) — every headless request silently ran
  * with auth completely ignored, regardless of authType.
  *
- * Only the deterministic auth types are supported here (bearer, basic, apiKey).
- * oauth2/oauth1/digest/ntlm/awsSignature need token refresh or signature
- * generation the app itself only does via renderer-side runtime-variable and
- * env machinery that has no headless equivalent yet — left unimplemented
- * rather than faked.
+ * bearer, basic and apiKey become header/query rows here. awsSignature and hawk
+ * sign the finished request, so they are passed on as `requestState.auth` for the
+ * shared executor to apply. Other types are not supported headlessly and only warn.
  *
  * Default export: RunnerFactory — called by voiden-runner's plugin loader.
  */
@@ -75,6 +73,15 @@ function replaceEnvVars(text: string, env: Record<string, string>): string {
   return text.replace(/\{\{([^}]+)\}\}/g, (match, key) => env[key.trim()] ?? match)
 }
 
+const SIGNED_BY_EXECUTOR: Record<string, string> = { awsSignature: 'aws-signature', hawk: 'hawk' }
+const APPLIED_HEADLESSLY = ['bearer', 'basic', 'apiKey', 'inherit', 'none', ...Object.keys(SIGNED_BY_EXECUTOR)]
+
+function getConfig(authBlock: unknown): Record<string, string> {
+  const config: Record<string, string> = {}
+  for (const row of extractRows(authBlock)) config[row.key] = row.value
+  return config
+}
+
 function getAuthType(blocks: Block[]): string | undefined {
   return (blocks.find((b: any) => b.type === 'auth') as any)?.attrs?.authType
 }
@@ -95,8 +102,7 @@ export function buildAuthRows(blocks: Block[], env: Record<string, string> = {})
     return { headers: [], queryParams: [] }
   }
 
-  const config: Record<string, string> = {}
-  for (const row of extractRows(authBlock)) config[row.key] = row.value
+  const config = getConfig(authBlock)
 
   const headers: Row[] = []
   const queryParams: Row[] = []
@@ -153,6 +159,19 @@ const createAdvancedAuthRunner: RunnerFactory = (context: RunnerContext) => {
           headers: [...priorHeaders, ...headers],
           queryParams: [...priorQueryParams, ...queryParams],
         }
+      })
+
+      // ── AWS Signature / Hawk ──────────────────────────────────────────────
+      context.pipeline.registerHook('request-compilation', ({ editor, requestState }: any) => {
+        const blocks: Block[] = editor?.getJSON?.()?.content ?? []
+        const authType = getAuthType(blocks)
+        if (!authType) return
+        if (!APPLIED_HEADLESSLY.includes(authType)) {
+          console.warn(`  [voiden-advanced-auth] "${authType}" auth is not supported by voiden-runner: this request is sent without it`)
+          return
+        }
+        const type = SIGNED_BY_EXECUTOR[authType]
+        if (type) requestState.auth = { enabled: true, type, config: getConfig(blocks.find((b: any) => b.type === 'auth')) }
       })
 
       // ── Basic auth ────────────────────────────────────────────────────────
