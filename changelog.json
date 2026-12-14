@@ -1,5 +1,15 @@
 [
   {
+    "version": "v2.0.11",
+    "date": "14/12/2026",
+    "title": "AWS Signature and Hawk in voiden-runner",
+    "changes": {
+      "Fixed": [
+        "voiden-runner signs AWS Signature V4 and Hawk requests"
+      ]
+    }
+  },
+  {
     "version": "v2.0.10",
     "date": "08/10/2026",
     "title": "Faster OAuth Errors & Clearer OAuth Guidance for Agents",
