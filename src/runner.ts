@@ -73,6 +73,39 @@ function replaceEnvVars(text: string, env: Record<string, string>): string {
   return text.replace(/\{\{([^}]+)\}\}/g, (match, key) => env[key.trim()] ?? match)
 }
 
+type Resolve = (text: string) => string
+
+/** `$req`, `$res` and `$faker` are filled in elsewhere: the executor doesn't block them either. */
+const NOT_A_VARIABLE = /^\$(req|res|faker)(\.|$)/
+
+/** The names in `text` that `resolve` has no value for. */
+function unresolvedNames(text: string, resolve: Resolve): string[] {
+  return [...text.matchAll(/\{\{([^}]+)\}\}/g)]
+    .filter(([reference]) => resolve(reference) === reference)
+    .map(([, name]) => name.trim())
+    .filter((name) => !NOT_A_VARIABLE.test(name))
+}
+
+/**
+ * The Basic auth header. Once encoded, the executor's unresolved-variable check can't see into it,
+ * so with a value missing the header carries only the unresolved `{{names}}` — never the
+ * credentials — and the executor blocks the request.
+ *
+ * `resolve` is voiden-runner's own substitution. Older runners don't provide it: only `env` is
+ * known there, and runtime/data references stay as they were, because naming them in the header
+ * would make that runner substitute them into it unencoded.
+ */
+function basicAuthValue(config: Record<string, string>, env: Record<string, string>, resolve?: Resolve): string {
+  const substitute = resolve ?? ((text: string) => replaceEnvVars(text, env))
+  const credentials = `${substitute(config.username || '')}:${substitute(config.password || '')}`
+
+  let missing = unresolvedNames(credentials, substitute)
+  if (!resolve) missing = missing.filter((name) => !name.startsWith('process.') && !name.startsWith('data.'))
+  if (missing.length > 0) return `Basic ${[...new Set(missing)].map((name) => `{{${name}}}`).join(' ')}`
+
+  return `Basic ${Buffer.from(credentials).toString('base64')}`
+}
+
 const SIGNED_BY_EXECUTOR: Record<string, string> = { awsSignature: 'aws-signature', hawk: 'hawk' }
 const APPLIED_HEADLESSLY = ['bearer', 'basic', 'apiKey', 'inherit', 'none', ...Object.keys(SIGNED_BY_EXECUTOR)]
 
@@ -91,11 +124,14 @@ function getAuthType(blocks: Block[]): string | undefined {
  * of a document's blocks and returns the header/query rows it contributes.
  * Returns empty arrays when there's no local auth block, or it's inherit/none.
  *
- * `env` resolves `{{VAR}}` in basic-auth credentials before they're
- * base64-encoded — once encoded, the shared executor's own variable
- * substitution can no longer see them.
+ * `env` and `resolve` substitute `{{VAR}}` in basic-auth credentials before
+ * they're base64-encoded — see basicAuthValue.
  */
-export function buildAuthRows(blocks: Block[], env: Record<string, string> = {}): { headers: Row[]; queryParams: Row[] } {
+export function buildAuthRows(
+  blocks: Block[],
+  env: Record<string, string> = {},
+  resolve?: Resolve,
+): { headers: Row[]; queryParams: Row[] } {
   const authBlock: any = blocks.find((b: any) => b.type === 'auth')
   const authType: string | undefined = authBlock?.attrs?.authType
   if (!authBlock || !authType || authType === 'inherit' || authType === 'none') {
@@ -114,10 +150,7 @@ export function buildAuthRows(blocks: Block[], env: Record<string, string> = {})
       break
     }
     case 'basic': {
-      const username = replaceEnvVars(config.username || '', env)
-      const password = replaceEnvVars(config.password || '', env)
-      const base64Credentials = Buffer.from(`${username}:${password}`).toString('base64')
-      headers.push({ key: 'Authorization', value: `Basic ${base64Credentials}`, enabled: true })
+      headers.push({ key: 'Authorization', value: basicAuthValue(config, env, resolve), enabled: true })
       break
     }
     case 'apiKey': {
@@ -177,13 +210,30 @@ const createAdvancedAuthRunner: RunnerFactory = (context: RunnerContext) => {
       // ── Basic auth ────────────────────────────────────────────────────────
       // Runs after the request is built. voiden-runner's headless editor shim
       // carries the run's environment as `__cliEnv` (the same object
-      // voiden-scripting reads for voiden.env.get).
-      context.pipeline.registerHook('request-compilation', ({ editor, addHeader }: any) => {
+      // voiden-scripting reads for voiden.env.get), and newer runners also
+      // `__cliReplaceVariables`, which covers runtime and data variables too.
+      context.pipeline.registerHook('request-compilation', ({ editor, requestState, addHeader }: any) => {
         const blocks: Block[] = editor?.getJSON?.()?.content ?? []
         if (getAuthType(blocks) !== 'basic') return
-        const { headers } = buildAuthRows(blocks, editor?.__cliEnv ?? {})
-        for (const h of headers) addHeader(h.key, h.value)
+        const build = () => buildAuthRows(blocks, editor?.__cliEnv ?? {}, editor?.__cliReplaceVariables).headers[0]
+        const header = build()
+        if (!header) return
+        addHeader(header.key, header.value)
+        ;(requestState.metadata ??= {}).basicAuth = { added: header.value, build }
       })
+
+      // A pre-request script can set the variables the credentials use, so encode again once it
+      // has run (priority 15). A header the script changed or removed is left as the script had it.
+      context.pipeline.registerHook(
+        'pre-send',
+        ({ requestState }: any) => {
+          const basic = requestState.metadata?.basicAuth
+          if (!basic) return
+          const header = requestState.headers?.find((h: Row) => h.key === 'Authorization' && h.value === basic.added)
+          if (header) header.value = basic.build().value
+        },
+        100,
+      )
     },
   }
 }
