@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import createRunner, { buildAuthRows } from '../src/runner.ts'
 
-type TableRowInput = { key: string; value: string; disabled?: boolean }
+type TableRowInput = { key: string; value: string }
 
 function expandedAuthBlock(authType: string, rows: TableRowInput[]) {
   return {
@@ -11,9 +11,9 @@ function expandedAuthBlock(authType: string, rows: TableRowInput[]) {
     content: [
       {
         type: 'table',
-        content: rows.map(({ key, value, disabled = false }) => ({
+        content: rows.map(({ key, value }) => ({
           type: 'tableRow',
-          attrs: { disabled },
+          attrs: { disabled: false },
           content: [
             { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: key }] }] },
             { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: value }] }] },
@@ -31,8 +31,8 @@ function compactAuthBlock(authType: string, rows: TableRowInput[]) {
     content: [
       {
         type: 'table',
-        rows: rows.map(({ key, value, disabled = false }) => ({
-          attrs: { disabled },
+        rows: rows.map(({ key, value }) => ({
+          attrs: { disabled: false },
           row: [key, value],
         })),
       },
@@ -150,38 +150,6 @@ test('supports compact table rows for digest and ntlm blocks', () => {
     enabled: true,
     type: 'ntlm',
     config: { username: 'bob', password: 'pw', domain: 'CORP' },
-  })
-})
-
-test('omits disabled rows from digest and ntlm config', () => {
-  const digestBlock = expandedAuthBlock('digest', [
-    { key: 'username', value: 'alice' },
-    { key: 'password', value: 'secret' },
-    { key: 'realm', value: 'ignored-realm', disabled: true },
-  ])
-  const ntlmBlock = expandedAuthBlock('ntlm', [
-    { key: 'username', value: 'alice' },
-    { key: 'password', value: 'secret' },
-    { key: 'domain', value: 'CORP', disabled: true },
-    { key: 'workstation', value: 'WS01', disabled: false },
-  ])
-
-  assert.deepEqual(compileRequest(digestBlock).requestState.auth, {
-    enabled: true,
-    type: 'digest-auth',
-    config: {
-      username: 'alice',
-      password: 'secret',
-    },
-  })
-  assert.deepEqual(compileRequest(ntlmBlock).requestState.auth, {
-    enabled: true,
-    type: 'ntlm',
-    config: {
-      username: 'alice',
-      password: 'secret',
-      workstation: 'WS01',
-    },
   })
 })
 

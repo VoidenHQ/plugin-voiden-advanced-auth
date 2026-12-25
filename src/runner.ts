@@ -84,9 +84,7 @@ const APPLIED_HEADLESSLY = ['bearer', 'basic', 'apiKey', 'inherit', 'none', ...O
 
 function getConfig(authBlock: unknown): Record<string, string> {
   const config: Record<string, string> = {}
-  for (const row of extractRows(authBlock)) {
-    if (row.enabled) config[row.key] = row.value
-  }
+  for (const row of extractRows(authBlock)) config[row.key] = row.value
   return config
 }
 
