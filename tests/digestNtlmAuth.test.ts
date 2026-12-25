@@ -154,15 +154,27 @@ test('supports compact table rows for digest and ntlm blocks', () => {
 })
 
 test('omits disabled rows from digest and ntlm config', () => {
-  const block = expandedAuthBlock('ntlm', [
+  const digestBlock = expandedAuthBlock('digest', [
+    { key: 'username', value: 'alice' },
+    { key: 'password', value: 'secret' },
+    { key: 'realm', value: 'ignored-realm', disabled: true },
+  ])
+  const ntlmBlock = expandedAuthBlock('ntlm', [
     { key: 'username', value: 'alice' },
     { key: 'password', value: 'secret' },
     { key: 'domain', value: 'CORP', disabled: true },
     { key: 'workstation', value: 'WS01', disabled: false },
   ])
 
-  const { requestState } = compileRequest(block)
-  assert.deepEqual(requestState.auth, {
+  assert.deepEqual(compileRequest(digestBlock).requestState.auth, {
+    enabled: true,
+    type: 'digest-auth',
+    config: {
+      username: 'alice',
+      password: 'secret',
+    },
+  })
+  assert.deepEqual(compileRequest(ntlmBlock).requestState.auth, {
     enabled: true,
     type: 'ntlm',
     config: {
