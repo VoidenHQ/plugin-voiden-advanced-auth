@@ -1,5 +1,16 @@
 [
   {
+    "version": "v2.0.12",
+    "date": "28/12/2026",
+    "title": "Digest and NTLM in voiden-runner",
+    "changes": {
+      "Fixed": [
+        "voiden-runner signs Digest and NTLM requests.",
+        "voiden-runner resolves variables in Basic auth and stops the request when one is not set."
+      ]
+    }
+  },
+  {
     "version": "v2.0.11",
     "date": "14/12/2026",
     "title": "AWS Signature and Hawk in voiden-runner",
