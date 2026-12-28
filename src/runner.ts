@@ -14,9 +14,10 @@ import type { RunnerFactory, RunnerContext, Block } from '@voiden/sdk/runner'
  * @voiden/executors secureRequest.ts) — every headless request silently ran
  * with auth completely ignored, regardless of authType.
  *
- * bearer, basic and apiKey become header/query rows here. awsSignature and hawk
- * sign the finished request, so they are passed on as `requestState.auth` for the
- * shared executor to apply. Other types are not supported headlessly and only warn.
+ * bearer, basic and apiKey become header/query rows here. awsSignature, hawk,
+ * digest and ntlm are passed on as `requestState.auth` for the shared executor
+ * to apply (signing or answering the challenge). Other types are not supported
+ * headlessly and only warn.
  *
  * Default export: RunnerFactory — called by voiden-runner's plugin loader.
  */
@@ -73,7 +74,12 @@ function replaceEnvVars(text: string, env: Record<string, string>): string {
   return text.replace(/\{\{([^}]+)\}\}/g, (match, key) => env[key.trim()] ?? match)
 }
 
-const SIGNED_BY_EXECUTOR: Record<string, string> = { awsSignature: 'aws-signature', hawk: 'hawk' }
+const SIGNED_BY_EXECUTOR: Record<string, string> = {
+  awsSignature: 'aws-signature',
+  hawk: 'hawk',
+  digest: 'digest-auth',
+  ntlm: 'ntlm',
+}
 const APPLIED_HEADLESSLY = ['bearer', 'basic', 'apiKey', 'inherit', 'none', ...Object.keys(SIGNED_BY_EXECUTOR)]
 
 function getConfig(authBlock: unknown): Record<string, string> {
@@ -161,7 +167,7 @@ const createAdvancedAuthRunner: RunnerFactory = (context: RunnerContext) => {
         }
       })
 
-      // ── AWS Signature / Hawk ──────────────────────────────────────────────
+      // ── AWS Signature / Hawk / Digest / NTLM ──────────────────────────────
       context.pipeline.registerHook('request-compilation', ({ editor, requestState }: any) => {
         const blocks: Block[] = editor?.getJSON?.()?.content ?? []
         const authType = getAuthType(blocks)
