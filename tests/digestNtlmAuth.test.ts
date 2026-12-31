@@ -177,3 +177,14 @@ test('still warns on unsupported auth types', () => {
   assert.equal(warnings.length, 1)
   assert.match(warnings[0], /"oauth1" auth is not supported by voiden-runner/)
 })
+
+test('does not warn on oauth2 auth', () => {
+  const block = expandedAuthBlock('oauth2', [
+    { key: 'token_url', value: 'https://example.test/token' },
+    { key: 'client_id', value: 'client' },
+  ])
+
+  const { requestState, warnings } = compileRequest(block)
+  assert.equal(requestState.auth, undefined)
+  assert.deepEqual(warnings, [])
+})
