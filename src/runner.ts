@@ -113,7 +113,7 @@ const SIGNED_BY_EXECUTOR: Record<string, string> = {
   digest: 'digest-auth',
   ntlm: 'ntlm',
 }
-const APPLIED_HEADLESSLY = ['bearer', 'basic', 'apiKey', 'inherit', 'none', ...Object.keys(SIGNED_BY_EXECUTOR)]
+const APPLIED_HEADLESSLY = ['bearer', 'basic', 'apiKey', 'oauth2', 'inherit', 'none', ...Object.keys(SIGNED_BY_EXECUTOR)]
 
 function getConfig(authBlock: unknown): Record<string, string> {
   const config: Record<string, string> = {}
